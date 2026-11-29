@@ -819,14 +819,35 @@ function syncedFrom(staffRows,cfgRows,recRows){
 }
 async function fetchAll(q){const out=[];for(let from=0;;from+=1000){const {data,error}=await q().range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)break;}return out;}
 function windowStart(){const a=addDays(today(),-150),j=today().slice(0,4)+"-01-01";return a<j?a:j;}
-async function loadAll(){
-  const ws=windowStart(),pf=addDays(today(),-14);
-  const [st,cf,rec,ph]=await Promise.all([
+/* Data transfer is limited on the database plan: the full load happens once (login / page open),
+   then only the rows changed since the last load are downloaded. Photos are kept for 2 days and
+   older ones are loaded only when someone opens that day. */
+const REC_COLS="kind,id,pid,ds,loc,data,updated_at";
+let rowCache=new Map(),cursor=null,ticks=0,lastSweep=0;
+const scopeQ=(cols,ws,pf)=>[
+  ()=>sb.from("records").select(cols).neq("kind","photo").or(`ds.is.null,ds.gte.${ws}`).order("kind").order("id"),
+  ()=>sb.from("records").select(cols).eq("kind","photo").gte("ds",pf).order("id")];
+function keepRows(rows){rows.forEach(r=>{rowCache.set(recKey(r),r);if(r.updated_at&&(!cursor||r.updated_at>cursor))cursor=r.updated_at;});}
+async function loadAll(incremental){
+  const ws=windowStart(),pf=incremental&&ui.photoFrom?ui.photoFrom:addDays(today(),-2);
+  const [st,cf]=await Promise.all([
     fetchAll(()=>sb.from("staff").select("id,user_id,name,role,locs,data,active").order("id")),
-    fetchAll(()=>sb.from("config").select("key,data").order("key")),
-    fetchAll(()=>sb.from("records").select("kind,id,pid,ds,loc,data").neq("kind","photo").or(`ds.is.null,ds.gte.${ws}`).order("kind").order("id")),
-    fetchAll(()=>sb.from("records").select("kind,id,pid,ds,loc,data").eq("kind","photo").gte("ds",pf).order("id"))]);
-  const rows=rec.concat(ph);
+    fetchAll(()=>sb.from("config").select("key,data").order("key"))]);
+  if(incremental&&cursor){
+    const [a,b]=await Promise.all(scopeQ(REC_COLS,ws,pf).map(q=>fetchAll(()=>q().gte("updated_at",cursor))));
+    keepRows(a.concat(b));
+    // rows deleted by someone else: compare the list of keys now and then (keys only, no data)
+    if(++ticks%6===0||Date.now()-lastSweep>600000){
+      const [ka,kb]=await Promise.all(scopeQ("kind,id",ws,pf).map(q=>fetchAll(q)));
+      const live=new Set(ka.concat(kb).map(recKey));
+      for(const [k,r] of rowCache){const inScope=r.kind==="photo"?r.ds>=pf:(r.ds==null||r.ds>=ws);if(inScope&&!live.has(k))rowCache.delete(k);}
+      lastSweep=Date.now();
+    }
+  }else{
+    const [rec,ph]=await Promise.all(scopeQ(REC_COLS,ws,pf).map(q=>fetchAll(q)));
+    rowCache=new Map();cursor=null;keepRows(rec.concat(ph));lastSweep=Date.now();ticks=0;
+  }
+  const rows=[...rowCache.values()];
   synced=syncedFrom(st,cf,rows);
   try{const {data}=await sb.from("pins").select("staff_id,pin");ui.pins=Object.fromEntries((data||[]).map(x=>[x.staff_id,x.pin]));}catch(e){ui.pins={};}
   S=fromServer(st,cf,rows);
@@ -837,7 +858,7 @@ async function ensurePhotos(ds){
   if(!ui.photoFrom||ds>=ui.photoFrom||S.photos.some(x=>x.ds===ds))return;
   const {data,error}=await sb.from("records").select("kind,id,pid,ds,loc,data").eq("kind","photo").eq("ds",ds);
   if(error)return;
-  data.forEach(r=>{if(!S.photos.some(x=>x.id===r.data.id)){S.photos.push(r.data);synced.records.set(recKey(r),canon({kind:r.kind,id:r.id,pid:r.pid,ds:r.ds,loc:r.loc,data:r.data}));}});
+  data.forEach(r=>{rowCache.set(recKey(r),r);if(!S.photos.some(x=>x.id===r.data.id)){S.photos.push(r.data);synced.records.set(recKey(r),canon({kind:r.kind,id:r.id,pid:r.pid,ds:r.ds,loc:r.loc,data:r.data}));}});
 }
 function errMsg(e){const m=(e&&(e.message||e.error_description||e.error))||String(e);return /fetch|network|Failed to/i.test(m)?"No connection to the server. Your change will be saved when the connection is back.":m;}
 const isNetErr=e=>/fetch|network|Failed to/i.test((e&&e.message)||String(e));
@@ -866,15 +887,15 @@ async function syncOnce(){
   for(let i=0;i<ops.length;i+=8){
     await Promise.all(ops.slice(i,i+8).map(async o=>{const r=o.r;
       const q=o.exists?sb.from("records").update({pid:r.pid,ds:r.ds,loc:r.loc,data:r.data}).eq("kind",r.kind).eq("id",r.id).select("id"):sb.from("records").insert(r).select("id");
-      const {data,error}=await q;if(error)throw error;if(!data.length)throw new Error("This change is not allowed for your account");synced.records.set(o.k,o.c);}));
+      const {data,error}=await q;if(error)throw error;if(!data.length)throw new Error("This change is not allowed for your account");synced.records.set(o.k,o.c);rowCache.set(o.k,Object.assign({},r,{updated_at:(rowCache.get(o.k)||{}).updated_at}));}));
   }
   for(const k of [...synced.records.keys()]){if(cur.records.has(k))continue;const i=k.indexOf("|"),kind=k.slice(0,i),id=k.slice(i+1);
-    const {error}=await sb.from("records").delete().eq("kind",kind).eq("id",id);if(error)throw error;synced.records.delete(k);}
+    const {error}=await sb.from("records").delete().eq("kind",kind).eq("id",id);if(error)throw error;synced.records.delete(k);rowCache.delete(k);}
 }
 async function reload(force){
   if(!me||(syncing&&!force))return;
   const y=window.scrollY,id=me.id;
-  await loadAll();
+  await loadAll(!force);
   me=S.staff.find(p=>p.id===id)||null;
   if(!me){await logout(true);return;}
   render();window.scrollTo(0,y);
@@ -897,11 +918,12 @@ async function afterLogin(session){
 }
 async function logout(silent){
   try{await sb.auth.signOut();}catch(e){}
-  me=null;S=null;synced={records:new Map(),config:new Map(),staff:new Map()};
+  me=null;S=null;synced={records:new Map(),config:new Map(),staff:new Map()};rowCache=new Map();cursor=null;
   await loadLogin();render();if(!silent)window.scrollTo(0,0);
 }
-setInterval(()=>{if(!me||syncing||document.visibilityState!=="visible"||!$("sheet").hidden)return;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;reload().catch(()=>{});},45000);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&me&&!syncing&&$("sheet").hidden)reload().catch(()=>{});});
+setInterval(()=>{if(!me||syncing||document.visibilityState!=="visible"||!$("sheet").hidden)return;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;reload().catch(()=>{});},120000);
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){hiddenAt=Date.now();return;}if(me&&!syncing&&$("sheet").hidden&&Date.now()-hiddenAt>60000)reload().catch(()=>{});});
 
 /* ================= login ================= */
 function renderLogin(){
