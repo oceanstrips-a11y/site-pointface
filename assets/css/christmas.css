@@ -130,3 +130,19 @@ html.xmas-over .xmas-over-note { display: block; }
   .xmas-table th, .xmas-table td { font-size: 14px; }
   .xmas-table td s { display: block; margin: 0 0 2px; }
 }
+
+.xmas-gift__facts { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; font: 400 15px/1.5 var(--f-ui); color: var(--on-image, #F6F4F0); }
+.xmas-gift__facts li::before { content: '✦'; margin-right: 10px; opacity: .8; }
+
+/* Home: Christmas offer band after the studios (hidden automatically after Dec 26) */
+.xmas-home { position: relative; isolation: isolate; color: #fff; padding: clamp(64px, 9vw, 128px) 0; overflow: hidden; background: var(--xmas-deep); }
+.xmas-home__media { position: absolute; inset: 0; z-index: -1; }
+.xmas-home__media img { width: 100%; height: 100%; object-fit: cover; }
+.xmas-home__media::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(94, 15, 20, .92) 0%, rgba(94, 15, 20, .7) 45%, rgba(94, 15, 20, .15) 100%); }
+.xmas-home__inner { display: flex; flex-direction: column; align-items: flex-start; }
+.xmas-home .h-display { max-width: 620px; margin-bottom: 28px; }
+.xmas-home__perks { list-style: none; padding: 0; margin: 0 0 32px; display: grid; gap: 14px; max-width: 560px; }
+.xmas-home__perks li { display: grid; grid-template-columns: 136px 1fr; align-items: baseline; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, .25); }
+.xmas-home__perks strong { font: 400 clamp(1.8rem, 3vw, 2.4rem)/1 var(--f-mark); color: var(--gold); }
+.xmas-home__perks span { font: 400 15px/1.4 var(--f-ui); }
+@media (max-width: 760px) { .xmas-home__media::after { background: rgba(94, 15, 20, .82); } .xmas-home__perks li { grid-template-columns: 78px 1fr; } }
