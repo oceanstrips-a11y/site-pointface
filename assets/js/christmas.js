@@ -1,6 +1,6 @@
-/* POINT · FACE — Christmas 2026 (Dec 15–26, Bali time). Everything switches itself off after Dec 26. */
+/* POINT · FACE — Christmas 2026 (Dec 15 – Jan 1, Bali time). Everything switches itself off after Jan 1. */
 (() => {
-  const END = Date.UTC(2026, 11, 26, 16, 0, 0); // Dec 27, 00:00 in Bali (UTC+8)
+  const END = Date.UTC(2027, 0, 1, 16, 0, 0); // Jan 2, 00:00 in Bali (UTC+8)
   const root = document.documentElement;
   const now = Date.now();
   if (now >= END) { root.classList.add('xmas-over'); return; }
@@ -37,7 +37,7 @@
       <button class="xmas-pop__close" type="button" data-xmas-close aria-label="Close">×</button>
       <div class="xmas-pop__media">
         <img src="/assets/img/christmas/xmas-gold-baubles-sm.webp" srcset="/assets/img/christmas/xmas-gold-baubles-sm.webp 800w, /assets/img/christmas/xmas-gold-baubles.webp 1600w" sizes="(max-width: 760px) 100vw, 430px" width="800" height="450" alt="Glowing skin with gold Christmas baubles — POINT · FACE Christmas offers">
-        <span class="xmas-pop__badge">Until Dec 26</span>
+        <span class="xmas-pop__badge">Until Jan 1</span>
       </div>
       <div class="xmas-pop__body">
         <p class="eyebrow">🎁 Christmas at POINT · FACE</p>
@@ -47,7 +47,7 @@
           <li><span>🎅</span><span>4 Christmas packages, <strong>up to 40% off</strong></span></li>
           <li><span>🎁</span><span>Gift cards with <strong>up to 35% bonus</strong></span></li>
         </ul>
-        <p class="xmas-pop__end">Ends December 26</p>
+        <p class="xmas-pop__end">Ends January 1</p>
         <div class="xmas-pop__ctas">
           <a class="btn btn--solid" href="/christmas/" data-xmas-go>See the offers</a>
           <button class="btn btn--ghost" type="button" data-xmas-close>Maybe later</button>
